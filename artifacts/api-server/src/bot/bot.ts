@@ -4,13 +4,12 @@ import {
   REST,
   Routes,
   SlashCommandBuilder,
+  EmbedBuilder,
   type Interaction,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   type TextChannel,
-  EmbedBuilder,
-  ActionRowBuilder,
-  ButtonBuilder,
+  type Message,
 } from "discord.js";
 import {
   createGame,
@@ -19,52 +18,46 @@ import {
   removePlayer,
   startGame,
   recordCorrectAnswer,
-  revealAndNextRound,
+  revealAndNext,
+  refreshRoundEmbed,
+  allPlayersAnswered,
   buildLobbyEmbed,
   buildLobbyButtons,
-  endGame,
+  removeGame,
 } from "./game.js";
+import { isCorrectGuess } from "./locations.js";
 import { logger } from "../lib/logger.js";
 
 const COMMANDS = [
   new SlashCommandBuilder()
     .setName("guesskurdistan")
-    .setDescription("Start a 'Guess the Kurdistan City' game in this channel!")
+    .setDescription("🏔️ Start a Guess the Kurdistan City game in this channel!")
     .toJSON(),
 ];
 
 export async function startBot(): Promise<void> {
   const token = process.env["DISCORD_BOT_TOKEN"];
   const clientId = process.env["DISCORD_CLIENT_ID"];
+  const guildId = process.env["DISCORD_GUILD_ID"];
 
   if (!token || !clientId) {
-    logger.warn("DISCORD_BOT_TOKEN or DISCORD_CLIENT_ID not set — Discord bot will not start");
+    logger.warn("DISCORD_BOT_TOKEN or DISCORD_CLIENT_ID not set — bot will not start");
     return;
   }
 
+  // Register commands
   const rest = new REST({ version: "10" }).setToken(token);
-  const guildId = process.env["DISCORD_GUILD_ID"];
-
   try {
-    // Step 1: Wipe all global slash commands (clears any stale commands)
-    logger.info("Clearing global slash commands...");
+    logger.info("Clearing and registering slash commands...");
     await rest.put(Routes.applicationCommands(clientId), { body: [] });
-    logger.info("Global slash commands cleared");
 
     if (guildId) {
-      // Step 2a: Wipe any old guild commands for this guild
-      logger.info({ guildId }, "Clearing guild slash commands...");
       await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: [] });
-
-      // Step 2b: Register fresh guild commands (instant — no propagation delay)
-      logger.info({ guildId }, "Registering guild slash commands...");
       await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: COMMANDS });
       logger.info({ guildId }, "Guild slash commands registered instantly ✅");
     } else {
-      // Fallback: register globally (up to 1 hr propagation)
-      logger.info("Registering global slash commands (may take up to 1 hour)...");
       await rest.put(Routes.applicationCommands(clientId), { body: COMMANDS });
-      logger.info("Global slash commands registered");
+      logger.info("Global slash commands registered (may take up to 1 hr to propagate)");
     }
   } catch (err) {
     logger.error({ err }, "Failed to register slash commands");
@@ -74,6 +67,7 @@ export async function startBot(): Promise<void> {
     intents: [
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMessages,
+      GatewayIntentBits.MessageContent, // ⚠️ Must be enabled in Discord Developer Portal → Bot → Privileged Gateway Intents
     ],
   });
 
@@ -81,46 +75,77 @@ export async function startBot(): Promise<void> {
     logger.info(`Discord bot ready: ${c.user.tag}`);
   });
 
+  // Handle slash commands and button clicks
   client.on("interactionCreate", async (interaction: Interaction) => {
     try {
-      if (interaction.isChatInputCommand()) {
-        await handleSlashCommand(interaction);
-      } else if (interaction.isButton()) {
-        await handleButton(interaction);
-      }
+      if (interaction.isChatInputCommand()) await handleCommand(interaction as ChatInputCommandInteraction);
+      else if (interaction.isButton()) await handleButton(interaction as ButtonInteraction);
     } catch (err) {
-      logger.error({ err }, "Unhandled interaction error");
+      logger.error({ err }, "Interaction error");
       if (interaction.isRepliable() && !interaction.replied && !interaction.deferred) {
-        await interaction
-          .reply({ content: "❌ An error occurred. Please try again.", ephemeral: true })
-          .catch(() => {});
+        await interaction.reply({ content: "❌ An error occurred.", ephemeral: true }).catch(() => {});
       }
     }
+  });
+
+  // Handle text message guesses
+  client.on("messageCreate", async (message: Message) => {
+    if (message.author.bot || !message.guildId) return;
+
+    const game = getGame(message.channelId);
+    if (!game || game.state !== "playing" || !game.currentLocation) return;
+
+    // Only process messages from registered players
+    if (!game.players.has(message.author.id)) return;
+
+    const location = game.currentLocation;
+
+    if (isCorrectGuess(message.content, location)) {
+      const points = recordCorrectAnswer(game, message.author);
+
+      if (points > 0) {
+        // React to confirm + post score message
+        await message.react("✅").catch(() => {});
+        await (message.channel as TextChannel)
+          .send(
+            `✅ **${message.author.displayName}** guessed it! **+${points} pts** 🎯`
+          )
+          .catch(() => {});
+
+        // Update the round embed to show ✅ next to this player
+        await refreshRoundEmbed(game);
+
+        // If all players answered, reveal early
+        if (allPlayersAnswered(game)) {
+          await revealAndNext(game, message.channel as TextChannel);
+        }
+      }
+    }
+    // Wrong guesses: silently ignore (don't spoil or spam)
   });
 
   await client.login(token);
 }
 
-// ─── Slash command handler ───────────────────────────────────────────────────
+// ─── Slash command ────────────────────────────────────────────────────────────
 
-async function handleSlashCommand(interaction: ChatInputCommandInteraction): Promise<void> {
+async function handleCommand(interaction: ChatInputCommandInteraction): Promise<void> {
   if (interaction.commandName !== "guesskurdistan") return;
 
   const channelId = interaction.channelId;
   const channel = interaction.channel as TextChannel;
-
-  // Block if a game already running in this channel
   const existing = getGame(channelId);
+
   if (existing) {
     await interaction.reply({
       embeds: [
         new EmbedBuilder()
           .setColor(0xff4444)
-          .setTitle("⚠️ Game Already in Progress")
+          .setTitle("⚠️ Game Already Active")
           .setDescription(
             existing.state === "lobby"
-              ? "A game lobby is already open in this channel. Join it below!"
-              : "A game is currently playing in this channel. Wait for it to finish!"
+              ? "A lobby is already open in this channel — join it below!"
+              : "A game is currently running here. Wait for it to finish!"
           ),
       ],
       ephemeral: true,
@@ -129,46 +154,37 @@ async function handleSlashCommand(interaction: ChatInputCommandInteraction): Pro
   }
 
   const game = createGame(channelId, interaction.user.id);
-
-  const embed = buildLobbyEmbed(game);
-  const components = buildLobbyButtons(game.id);
-
   const reply = await interaction.reply({
-    embeds: [embed],
-    components,
+    embeds: [buildLobbyEmbed(game)],
+    components: buildLobbyButtons(game.id),
     fetchReply: true,
   });
-
   game.lobbyMessageId = reply.id;
 
-  // Auto-start after 60 seconds if ≥1 player joined
+  // Auto-start after 60s
   game.lobbyTimer = setTimeout(async () => {
     const g = getGame(channelId);
     if (!g || g.state !== "lobby") return;
-
     if (g.players.size < 1) {
-      await channel
-        .send({
-          embeds: [
-            new EmbedBuilder()
-              .setColor(0xff4444)
-              .setTitle("❌ Game Cancelled")
-              .setDescription("No players joined in time. Game cancelled."),
-          ],
-        })
-        .catch(() => {});
-      endGame(channelId);
+      await channel.send({
+        embeds: [
+          new EmbedBuilder()
+            .setColor(0xff4444)
+            .setTitle("❌ Game Cancelled")
+            .setDescription("Nobody joined in 60 seconds. Game cancelled."),
+        ],
+      }).catch(() => {});
+      removeGame(channelId);
       return;
     }
-
     await startGame(g, channel);
   }, 60_000);
 }
 
-// ─── Button handler ──────────────────────────────────────────────────────────
+// ─── Button handler ───────────────────────────────────────────────────────────
 
 async function handleButton(interaction: ButtonInteraction): Promise<void> {
-  const [action, ...rest] = interaction.customId.split(":");
+  const [action, gameId] = interaction.customId.split(":");
   const channelId = interaction.channelId;
   const channel = interaction.channel as TextChannel;
   const user = interaction.user;
@@ -177,19 +193,15 @@ async function handleButton(interaction: ButtonInteraction): Promise<void> {
   if (action === "join_game") {
     const game = getGame(channelId);
     if (!game || game.state !== "lobby") {
-      await interaction.reply({ content: "❌ No active lobby to join.", ephemeral: true });
+      await interaction.reply({ content: "❌ No active lobby.", ephemeral: true });
       return;
     }
-
     const joined = addPlayer(game, user);
     if (!joined) {
-      await interaction.reply({ content: "✅ You are already in the lobby!", ephemeral: true });
+      await interaction.reply({ content: "✅ You're already in the lobby!", ephemeral: true });
       return;
     }
-
-    const embed = buildLobbyEmbed(game);
-    const components = buildLobbyButtons(game.id);
-    await interaction.update({ embeds: [embed], components });
+    await interaction.update({ embeds: [buildLobbyEmbed(game)], components: buildLobbyButtons(game.id) });
     return;
   }
 
@@ -197,14 +209,11 @@ async function handleButton(interaction: ButtonInteraction): Promise<void> {
   if (action === "leave_game") {
     const game = getGame(channelId);
     if (!game || game.state !== "lobby") {
-      await interaction.reply({ content: "❌ No active lobby to leave.", ephemeral: true });
+      await interaction.reply({ content: "❌ No active lobby.", ephemeral: true });
       return;
     }
-
     removePlayer(game, user.id);
-    const embed = buildLobbyEmbed(game);
-    const components = buildLobbyButtons(game.id);
-    await interaction.update({ embeds: [embed], components });
+    await interaction.update({ embeds: [buildLobbyEmbed(game)], components: buildLobbyButtons(game.id) });
     return;
   }
 
@@ -215,90 +224,47 @@ async function handleButton(interaction: ButtonInteraction): Promise<void> {
       await interaction.reply({ content: "❌ No active lobby.", ephemeral: true });
       return;
     }
-
     if (user.id !== game.hostId) {
       await interaction.reply({ content: "❌ Only the game host can force-start.", ephemeral: true });
       return;
     }
-
     if (game.players.size < 1) {
       await interaction.reply({ content: "❌ At least 1 player must join first!", ephemeral: true });
       return;
     }
-
     await interaction.deferUpdate();
     await startGame(game, channel);
     return;
   }
 
-  // ── answer ──
-  if (action === "answer") {
-    const [gameId, correctness, cityName] = rest; // answer:<gameId>:<correct|wrong>:<city>
+  // ── hint ──
+  if (action === "hint") {
     const game = getGame(channelId);
-
-    if (!game || game.state !== "playing") {
-      await interaction.reply({ content: "❌ No active game round.", ephemeral: true });
+    if (!game || game.state !== "playing" || !game.currentLocation) {
+      await interaction.reply({ content: "❌ No active round.", ephemeral: true });
       return;
     }
-
-    // Check if user is a registered player
     if (!game.players.has(user.id)) {
-      await interaction.reply({
-        content: "❌ You didn't join this game! Start a new one with `/guesskurdistan`.",
-        ephemeral: true,
-      });
+      await interaction.reply({ content: "❌ You're not in this game!", ephemeral: true });
+      return;
+    }
+    if (game.hintUsed) {
+      await interaction.reply({ content: "💡 Hint already used this round!", ephemeral: true });
       return;
     }
 
-    // Already answered this round?
-    const alreadyAnswered = (game as any)._roundResults?.some
-      ? false // checked inside recordCorrectAnswer
-      : false;
+    game.hintUsed = true;
+    const loc = game.currentLocation;
 
-    if (correctness === "correct") {
-      const points = recordCorrectAnswer(game, user);
-      if (points === 0) {
-        await interaction.reply({
-          content: `✅ **${user.displayName}** — correct! (you already answered this round)`,
-          ephemeral: true,
-        });
-        return;
-      }
+    // Show hint to everyone in channel (not ephemeral — like the original game)
+    await interaction.reply({
+      content: `💡 **Hint for Round ${game.currentRound}:** ${loc.hint}\n> The city name has **${loc.city.length}** letters: \`${loc.city[0]}${"_ ".repeat(loc.city.length - 1).trim()}\``,
+    });
 
-      await interaction.reply({
-        content: `✅ **${user.displayName}** guessed correctly! **+${points} points** 🎯`,
-        ephemeral: false,
-      });
-
-      // If ALL players have answered, end round early
-      const allAnswered = game.players.size > 0 &&
-        game.roundResults.length >= game.players.size;
-
-      if (allAnswered && game.currentLocation) {
-        // Disable buttons on round message
-        try {
-          const roundMsg = (game as any)._currentRoundMsg;
-          if (roundMsg) {
-            const disabledRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
-              new ButtonBuilder().setCustomId("dummy1").setLabel("...").setStyle(2).setDisabled(true)
-            );
-            await roundMsg.edit({ components: [disabledRow] }).catch(() => {});
-          }
-        } catch {}
-
-        const loc = game.currentLocation;
-        await revealAndNextRound(game, channel, loc);
-      }
-    } else {
-      // Wrong answer
-      await interaction.reply({
-        content: `❌ **${cityName}** is wrong, ${user.displayName}! Try to be faster next time!`,
-        ephemeral: true,
-      });
-    }
+    // Update round embed to disable hint button
+    await refreshRoundEmbed(game);
     return;
   }
 
-  // Unknown button
   await interaction.reply({ content: "Unknown action.", ephemeral: true });
 }

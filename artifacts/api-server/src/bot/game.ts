@@ -4,10 +4,10 @@ import {
   ButtonStyle,
   EmbedBuilder,
   type TextChannel,
-  type Message,
   type User,
+  type Message,
 } from "discord.js";
-import { LOCATIONS, getWrongCities, type KurdistanLocation } from "./locations.js";
+import { LOCATIONS, isCorrectGuess, type KurdistanLocation } from "./locations.js";
 import { logger } from "../lib/logger.js";
 
 export type GameState = "lobby" | "playing" | "ended";
@@ -16,6 +16,8 @@ export interface PlayerScore {
   user: User;
   score: number;
   correctAnswers: number;
+  answeredThisRound: boolean;
+  roundPoints: number; // points earned in current round (for score delta display)
 }
 
 interface RoundResult {
@@ -37,18 +39,19 @@ export interface GameSession {
   roundStartTime: number;
   roundResults: RoundResult[];
   lobbyMessageId: string | null;
+  roundMessage: Message | null;
   usedLocationIds: Set<string>;
   roundTimer: ReturnType<typeof setTimeout> | null;
   lobbyTimer: ReturnType<typeof setTimeout> | null;
+  hintUsed: boolean;
 }
 
 const TOTAL_ROUNDS = 10;
-const ROUND_DURATION_MS = 30_000; // 30 seconds per round
-const LOBBY_WAIT_MS = 60_000; // 60 seconds lobby wait
+const ROUND_DURATION_MS = 30_000;
 const MAX_POINTS = 1000;
 const MIN_POINTS = 150;
 
-// Global map of channelId → active game
+// One active game per channel
 const activeGames = new Map<string, GameSession>();
 
 export function getGame(channelId: string): GameSession | undefined {
@@ -56,9 +59,8 @@ export function getGame(channelId: string): GameSession | undefined {
 }
 
 export function createGame(channelId: string, hostId: string): GameSession {
-  const id = `game_${Date.now()}`;
   const session: GameSession = {
-    id,
+    id: `game_${Date.now()}`,
     channelId,
     hostId,
     state: "lobby",
@@ -69,15 +71,17 @@ export function createGame(channelId: string, hostId: string): GameSession {
     roundStartTime: 0,
     roundResults: [],
     lobbyMessageId: null,
+    roundMessage: null,
     usedLocationIds: new Set(),
     roundTimer: null,
     lobbyTimer: null,
+    hintUsed: false,
   };
   activeGames.set(channelId, session);
   return session;
 }
 
-export function endGame(channelId: string): void {
+export function removeGame(channelId: string): void {
   const game = activeGames.get(channelId);
   if (game) {
     if (game.roundTimer) clearTimeout(game.roundTimer);
@@ -88,7 +92,7 @@ export function endGame(channelId: string): void {
 
 export function addPlayer(game: GameSession, user: User): boolean {
   if (game.players.has(user.id)) return false;
-  game.players.set(user.id, { user, score: 0, correctAnswers: 0 });
+  game.players.set(user.id, { user, score: 0, correctAnswers: 0, answeredThisRound: false, roundPoints: 0 });
   return true;
 }
 
@@ -96,45 +100,37 @@ export function removePlayer(game: GameSession, userId: string): boolean {
   return game.players.delete(userId);
 }
 
-/**
- * Calculate points based on how quickly the player answered.
- * MAX_POINTS for instant answer, linearly decreasing to MIN_POINTS at time limit.
- */
-function calculatePoints(elapsedMs: number): number {
+function calcPoints(elapsedMs: number): number {
   const fraction = Math.min(elapsedMs / ROUND_DURATION_MS, 1);
-  const points = Math.round(MAX_POINTS - (MAX_POINTS - MIN_POINTS) * fraction);
-  return Math.max(points, MIN_POINTS);
+  return Math.round(MAX_POINTS - (MAX_POINTS - MIN_POINTS) * fraction);
 }
 
 /**
- * Award points to a player for a correct answer. Returns the points awarded or 0 if already answered.
+ * Try to record a correct answer from a player.
+ * Returns points awarded (0 = already answered or not a player).
  */
 export function recordCorrectAnswer(game: GameSession, user: User): number {
-  // Check if already answered this round
-  if (game.roundResults.some((r) => r.userId === user.id)) return 0;
+  const player = game.players.get(user.id);
+  if (!player || player.answeredThisRound) return 0;
 
   const elapsed = Date.now() - game.roundStartTime;
-  const points = calculatePoints(elapsed);
+  const points = calcPoints(elapsed);
 
-  const result: RoundResult = {
+  player.answeredThisRound = true;
+  player.score += points;
+  player.correctAnswers += 1;
+  player.roundPoints = points;
+
+  game.roundResults.push({
     userId: user.id,
     username: user.displayName,
     timeMs: elapsed,
     points,
-  };
-  game.roundResults.push(result);
-
-  // Update score
-  const player = game.players.get(user.id);
-  if (player) {
-    player.score += points;
-    player.correctAnswers += 1;
-  }
+  });
 
   return points;
 }
 
-/** Pick next random location not yet used */
 export function pickNextLocation(game: GameSession): KurdistanLocation | null {
   const available = LOCATIONS.filter((l) => !game.usedLocationIds.has(l.id));
   if (available.length === 0) return null;
@@ -143,15 +139,19 @@ export function pickNextLocation(game: GameSession): KurdistanLocation | null {
   return loc;
 }
 
-// ─── Embed builders ─────────────────────────────────────────────────────────
+/** True when every registered player has answered */
+export function allPlayersAnswered(game: GameSession): boolean {
+  if (game.players.size === 0) return false;
+  return [...game.players.values()].every((p) => p.answeredThisRound);
+}
+
+// ─── Embed builders ──────────────────────────────────────────────────────────
 
 export function buildLobbyEmbed(game: GameSession): EmbedBuilder {
   const playerList =
     game.players.size === 0
       ? "*No players yet — be the first to join!*"
-      : [...game.players.values()]
-          .map((p) => `🎮 **${p.user.displayName}**`)
-          .join("\n");
+      : [...game.players.values()].map((p) => `🎮 **${p.user.displayName}**`).join("\n");
 
   return new EmbedBuilder()
     .setColor(0x00b300)
@@ -159,138 +159,141 @@ export function buildLobbyEmbed(game: GameSession): EmbedBuilder {
     .setDescription(
       [
         "**How to play:**",
-        "1. Click **Join the game** below to enter",
-        "2. Each round an image of a famous Kurdistan location will be shown",
-        "3. Click the correct city name from the 4 options",
-        "4. The faster you answer, the more points you earn!",
-        "5. Most points after **10 rounds** wins 🏆",
+        "1️⃣  Click **Join the game** to enter the lobby",
+        "2️⃣  Each round shows a photo of a famous Kurdistan location",
+        "3️⃣  **Type the city name** in chat to answer",
+        "4️⃣  Faster = more points! Max **1,000 pts** per round",
+        "5️⃣  Most points after **10 rounds** wins 🏆",
         "",
         `**Participating players: (${game.players.size})**`,
         playerList,
         "",
-        `⏳ Game starts in **60 seconds** or when the host clicks Start`,
+        "⏳ Game auto-starts in **60 seconds**, or the host can click **Start now**",
       ].join("\n")
     )
-    .setFooter({ text: "Kurdistan Region of Iraq • Guess the City" })
-    .setThumbnail("https://upload.wikimedia.org/wikipedia/commons/thumb/3/35/Flag_of_Kurdistan.svg/240px-Flag_of_Kurdistan.svg.png");
+    .setThumbnail(
+      "https://upload.wikimedia.org/wikipedia/commons/thumb/3/35/Flag_of_Kurdistan.svg/240px-Flag_of_Kurdistan.svg.png"
+    )
+    .setFooter({ text: "Kurdistan Region of Iraq • كوردستان" });
 }
 
 export function buildLobbyButtons(gameId: string): ActionRowBuilder<ButtonBuilder>[] {
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId(`join_game:${gameId}`)
-      .setLabel("Join the game")
-      .setStyle(ButtonStyle.Success)
-      .setEmoji("🟢"),
-    new ButtonBuilder()
-      .setCustomId(`leave_game:${gameId}`)
-      .setLabel("Leave the game")
-      .setStyle(ButtonStyle.Danger)
-      .setEmoji("🔴"),
-    new ButtonBuilder()
-      .setCustomId(`start_game:${gameId}`)
-      .setLabel("Start now")
-      .setStyle(ButtonStyle.Primary)
-      .setEmoji("▶️")
-  );
-  return [row];
+  return [
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`join_game:${gameId}`)
+        .setLabel("Join the game")
+        .setStyle(ButtonStyle.Success)
+        .setEmoji("🟢"),
+      new ButtonBuilder()
+        .setCustomId(`leave_game:${gameId}`)
+        .setLabel("Leave the game")
+        .setStyle(ButtonStyle.Danger)
+        .setEmoji("🔴"),
+      new ButtonBuilder()
+        .setCustomId(`start_game:${gameId}`)
+        .setLabel("Start now")
+        .setStyle(ButtonStyle.Primary)
+        .setEmoji("▶️")
+    ),
+  ];
 }
 
-export function buildRoundEmbed(
-  game: GameSession,
-  location: KurdistanLocation
-): EmbedBuilder {
-  const difficultyEmoji = { easy: "🟢", medium: "🟡", hard: "🔴" }[location.difficulty];
+/** Build the live round embed — updates as players guess */
+export function buildRoundEmbed(game: GameSession, location: KurdistanLocation): EmbedBuilder {
+  const diffEmoji = { easy: "🟢", medium: "🟡", hard: "🔴" }[location.difficulty];
+  const elapsed = Date.now() - game.roundStartTime;
+  const remaining = Math.max(0, Math.ceil((ROUND_DURATION_MS - elapsed) / 1000));
+
+  const playerLines = [...game.players.values()]
+    .map((p) =>
+      p.answeredThisRound
+        ? `✅ ~~${p.user.displayName}~~`
+        : `⏳ ${p.user.displayName}`
+    )
+    .join("\n");
+
   return new EmbedBuilder()
     .setColor(0xf5a623)
-    .setTitle(`🏙️ Round ${game.currentRound} / ${game.totalRounds}`)
+    .setTitle(`🌍 Round ${game.currentRound} / ${game.totalRounds}  •  ${diffEmoji} ${location.difficulty.toUpperCase()}`)
     .setDescription(
       [
-        `Where in Kurdistan is this? Click the correct city! ⏱️ **30 seconds**`,
+        `**Type the city name** to answer! You have **${remaining}s** remaining.`,
         "",
-        `Difficulty: ${difficultyEmoji} ${location.difficulty.toUpperCase()}`,
+        playerLines || "*No players*",
       ].join("\n")
     )
     .setImage(location.imageUrl)
-    .setFooter({ text: "Be fast — points decrease with time!" });
+    .setFooter({ text: "Type your answer in this channel • Faster = more points!" });
 }
 
-export function buildRoundButtons(
-  game: GameSession,
-  location: KurdistanLocation
-): ActionRowBuilder<ButtonBuilder>[] {
-  const wrongCities = getWrongCities(location.city);
-  const allOptions = [location.city, ...wrongCities];
-  // Shuffle options
-  for (let i = allOptions.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [allOptions[i], allOptions[j]] = [allOptions[j]!, allOptions[i]!];
-  }
-
-  const buttons = allOptions.map((city) =>
-    new ButtonBuilder()
-      .setCustomId(`answer:${game.id}:${city === location.city ? "correct" : "wrong"}:${city}`)
-      .setLabel(city)
-      .setStyle(ButtonStyle.Primary)
-  );
-
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons);
-  return [row];
+export function buildHintComponents(gameId: string, used: boolean): ActionRowBuilder<ButtonBuilder>[] {
+  return [
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`hint:${gameId}`)
+        .setLabel(used ? "Hint used" : "💡 Hint")
+        .setStyle(used ? ButtonStyle.Secondary : ButtonStyle.Secondary)
+        .setDisabled(used)
+    ),
+  ];
 }
 
 export function buildRevealEmbed(
   game: GameSession,
-  location: KurdistanLocation,
-  roundResults: RoundResult[]
+  location: KurdistanLocation
 ): EmbedBuilder {
-  const scoreSummary =
-    roundResults.length === 0
-      ? "*Nobody answered in time!*"
-      : roundResults
+  const results = game.roundResults;
+  const topThree = results.slice(0, 3);
+
+  const medals = ["🥇", "🥈", "🥉"];
+  const resultLines =
+    topThree.length === 0
+      ? "*Nobody guessed correctly!*"
+      : topThree
           .map(
             (r, i) =>
-              `${["🥇", "🥈", "🥉"][i] ?? `${i + 1}.`} **${r.username}** — +${r.points} pts (${(r.timeMs / 1000).toFixed(1)}s)`
+              `${medals[i]!} **${r.username}** — +**${r.points}** pts *(${(r.timeMs / 1000).toFixed(1)}s)*`
           )
           .join("\n");
 
-  const topPlayers = [...game.players.values()]
+  const leaderboard = [...game.players.values()]
     .sort((a, b) => b.score - a.score)
-    .slice(0, 5)
-    .map((p, i) => `${i + 1}. **${p.user.displayName}** — ${p.score} pts`)
+    .slice(0, 6)
+    .map((p, i) => `**${i + 1}.** ${p.user.displayName} — **${p.score}** pts`)
     .join("\n");
 
   return new EmbedBuilder()
     .setColor(0x5865f2)
-    .setTitle(`✅ It was **${location.city}**! (${location.cityKurdish})`)
+    .setTitle(`✅ The answer was **${location.city}**! (${location.cityKurdish})`)
     .setDescription(
       [
-        `📍 **${location.locationName}**`,
+        `📍 **${location.locationName}**  •  ${location.governorate} Governorate`,
         `> ${location.description}`,
         "",
         `💡 *${location.funFact}*`,
         "",
         "**This round:**",
-        scoreSummary,
+        resultLines,
         "",
         "**🏆 Leaderboard:**",
-        topPlayers || "*No scores yet*",
+        leaderboard || "*No scores yet*",
       ].join("\n")
     )
     .setImage(location.imageUrl)
-    .setFooter({ text: `Next round in 5 seconds… (Round ${game.currentRound}/${game.totalRounds})` });
+    .setFooter({ text: `Round ${game.currentRound}/${game.totalRounds} complete • Next round in 5s…` });
 }
 
 export function buildFinalEmbed(game: GameSession): EmbedBuilder {
   const sorted = [...game.players.values()].sort((a, b) => b.score - a.score);
+  const winner = sorted[0];
 
   const podium = sorted
     .map((p, i) => {
-      const medal = ["🥇", "🥈", "🥉"][i] ?? `${i + 1}.`;
+      const medal = ["🥇", "🥈", "🥉"][i] ?? `**${i + 1}.**`;
       return `${medal} **${p.user.displayName}** — ${p.score} pts (${p.correctAnswers} correct)`;
     })
     .join("\n");
-
-  const winner = sorted[0];
 
   return new EmbedBuilder()
     .setColor(0xffd700)
@@ -299,38 +302,28 @@ export function buildFinalEmbed(game: GameSession): EmbedBuilder {
       [
         winner
           ? `🎉 **${winner.user.displayName}** wins with **${winner.score} points**! Congratulations! 🏆`
-          : "No one scored!",
+          : "Nobody scored this game!",
         "",
         "**Final Leaderboard:**",
         podium || "*No players*",
         "",
-        "Thanks for playing **Guess the Kurdistan City**! 🏔️",
-        "Run `/guesskurdistan` to play again!",
+        "*Thanks for playing Guess the Kurdistan City! 🏔️*",
+        "*Run `/guesskurdistan` to play again!*",
       ].join("\n")
     )
-    .setThumbnail(
-      winner?.user.displayAvatarURL() ?? null
-    )
-    .setFooter({ text: "Kurdistan Region of Iraq" });
+    .setThumbnail(winner?.user.displayAvatarURL() ?? null)
+    .setFooter({ text: "Kurdistan Region of Iraq • كوردستان" });
 }
 
 // ─── Game runner ─────────────────────────────────────────────────────────────
 
-/**
- * Start the game from lobby state. Sends round 1 and manages the round loop.
- */
 export async function startGame(game: GameSession, channel: TextChannel): Promise<void> {
-  if (game.lobbyTimer) {
-    clearTimeout(game.lobbyTimer);
-    game.lobbyTimer = null;
-  }
-
+  if (game.lobbyTimer) { clearTimeout(game.lobbyTimer); game.lobbyTimer = null; }
   if (game.players.size < 1) {
-    await channel.send("❌ Not enough players to start the game!");
-    endGame(game.channelId);
+    await channel.send({ embeds: [new EmbedBuilder().setColor(0xff4444).setTitle("❌ Game Cancelled").setDescription("No players joined. Game cancelled.")] });
+    removeGame(game.channelId);
     return;
   }
-
   game.state = "playing";
   await channel.send({
     embeds: [
@@ -338,17 +331,15 @@ export async function startGame(game: GameSession, channel: TextChannel): Promis
         .setColor(0x00b300)
         .setTitle("🚀 Game Starting!")
         .setDescription(
-          `**${game.players.size}** player(s) have joined. Get ready — **Round 1** begins now!\n\nYou have **30 seconds** per round. Be fast!`
+          `**${game.players.size}** player(s) joined. Get ready — **Round 1** begins now!\n\n**Type the city name** in chat to answer. You have **30 seconds** per round — be fast!`
         ),
     ],
   });
-
   await runRound(game, channel);
 }
 
 async function runRound(game: GameSession, channel: TextChannel): Promise<void> {
   game.currentRound++;
-  game.roundResults = [];
 
   if (game.currentRound > game.totalRounds) {
     await endGameWithResults(game, channel);
@@ -356,70 +347,76 @@ async function runRound(game: GameSession, channel: TextChannel): Promise<void> 
   }
 
   const location = pickNextLocation(game);
-  if (!location) {
-    await endGameWithResults(game, channel);
-    return;
-  }
+  if (!location) { await endGameWithResults(game, channel); return; }
 
   game.currentLocation = location;
+  game.roundResults = [];
+  game.hintUsed = false;
   game.roundStartTime = Date.now();
 
-  const roundEmbed = buildRoundEmbed(game, location);
-  const roundButtons = buildRoundButtons(game, location);
-
-  const roundMsg = await channel.send({
-    embeds: [roundEmbed],
-    components: roundButtons,
-  });
-
-  // Auto-reveal after ROUND_DURATION_MS
-  game.roundTimer = setTimeout(async () => {
-    try {
-      // Disable buttons
-      const disabledComponents = roundButtons.map((row) => {
-        const disabledRow = new ActionRowBuilder<ButtonBuilder>();
-        disabledRow.addComponents(
-          ...row.components.map((btn) =>
-            ButtonBuilder.from(btn.toJSON()).setDisabled(true)
-          )
-        );
-        return disabledRow;
-      });
-
-      await roundMsg.edit({ components: disabledComponents }).catch(() => {});
-      await revealAndNextRound(game, channel, location);
-    } catch (err) {
-      logger.error({ err }, "Error in round timer");
-    }
-  }, ROUND_DURATION_MS);
-
-  // Store ref to message so we can disable it later on last answer
-  (game as any)._currentRoundMsg = roundMsg;
-}
-
-export async function revealAndNextRound(
-  game: GameSession,
-  channel: TextChannel,
-  location: KurdistanLocation
-): Promise<void> {
-  if (game.roundTimer) {
-    clearTimeout(game.roundTimer);
-    game.roundTimer = null;
+  // Reset per-round player state
+  for (const p of game.players.values()) {
+    p.answeredThisRound = false;
+    p.roundPoints = 0;
   }
 
-  const revealEmbed = buildRevealEmbed(game, location, game.roundResults);
-  await channel.send({ embeds: [revealEmbed] });
+  const embed = buildRoundEmbed(game, location);
+  const components = buildHintComponents(game.id, false);
 
-  // Short pause before next round
+  const msg = await channel.send({ embeds: [embed], components });
+  game.roundMessage = msg;
+
+  // Auto-reveal after 30s
+  game.roundTimer = setTimeout(async () => {
+    game.roundTimer = null;
+    try {
+      await disableRoundMessage(game);
+      await revealAndNext(game, channel);
+    } catch (err) {
+      logger.error({ err }, "Round timer error");
+    }
+  }, ROUND_DURATION_MS);
+}
+
+/** Disable buttons on the round message */
+async function disableRoundMessage(game: GameSession): Promise<void> {
+  if (!game.roundMessage) return;
+  try {
+    await game.roundMessage.edit({
+      components: [
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId("hint_disabled").setLabel("💡 Hint").setStyle(ButtonStyle.Secondary).setDisabled(true)
+        ),
+      ],
+    });
+  } catch {}
+}
+
+/** Update the round embed in place with current player statuses */
+export async function refreshRoundEmbed(game: GameSession): Promise<void> {
+  if (!game.roundMessage || !game.currentLocation) return;
+  try {
+    const embed = buildRoundEmbed(game, game.currentLocation);
+    const components = buildHintComponents(game.id, game.hintUsed);
+    await game.roundMessage.edit({ embeds: [embed], components });
+  } catch {}
+}
+
+export async function revealAndNext(game: GameSession, channel: TextChannel): Promise<void> {
+  if (game.roundTimer) { clearTimeout(game.roundTimer); game.roundTimer = null; }
+  if (!game.currentLocation) return;
+
+  const reveal = buildRevealEmbed(game, game.currentLocation);
+  await channel.send({ embeds: [reveal] });
+
+  // 5s pause between rounds
   await new Promise((r) => setTimeout(r, 5000));
-
   if (game.state !== "playing") return;
   await runRound(game, channel);
 }
 
 async function endGameWithResults(game: GameSession, channel: TextChannel): Promise<void> {
   game.state = "ended";
-  const finalEmbed = buildFinalEmbed(game);
-  await channel.send({ embeds: [finalEmbed] });
-  endGame(game.channelId);
+  await channel.send({ embeds: [buildFinalEmbed(game)] });
+  removeGame(game.channelId);
 }
