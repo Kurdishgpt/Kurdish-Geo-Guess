@@ -71,7 +71,7 @@ export async function startBot(): Promise<void> {
     ],
   });
 
-  client.once("ready", (c) => {
+  client.once("clientReady", (c) => {
     logger.info(`Discord bot ready: ${c.user.tag}`);
   });
 
