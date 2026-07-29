@@ -95,6 +95,16 @@ export async function startBot(): Promise<void> {
     const game = getGame(message.channelId);
     if (!game || game.state !== "playing" || !game.currentLocation) return;
 
+    // Detect missing MessageContent privileged intent: Discord sends empty string
+    // when the intent is not enabled in the Developer Portal.
+    if (message.content === "" && message.attachments.size === 0) {
+      logger.warn(
+        "Received a message with empty content — MessageContent privileged intent may not be enabled. " +
+        "Go to Discord Developer Portal → Your App → Bot → Privileged Gateway Intents → enable 'Message Content Intent'."
+      );
+      return;
+    }
+
     // Only process messages from registered players
     if (!game.players.has(message.author.id)) return;
 
@@ -104,12 +114,13 @@ export async function startBot(): Promise<void> {
       const points = recordCorrectAnswer(game, message.author);
 
       if (points > 0) {
+        // Prefer guild display name (server nickname) over global display name
+        const displayName = message.member?.displayName ?? message.author.displayName;
+
         // React to confirm + post score message
         await message.react("✅").catch(() => {});
         await (message.channel as TextChannel)
-          .send(
-            `✅ **${message.author.displayName}** guessed it! **+${points} pts** 🎯`
-          )
+          .send(`✅ **${displayName}** guessed it! **+${points} pts** 🎯`)
           .catch(() => {});
 
         // Update the round embed to show ✅ next to this player

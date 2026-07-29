@@ -44,6 +44,8 @@ export interface GameSession {
   roundTimer: ReturnType<typeof setTimeout> | null;
   lobbyTimer: ReturnType<typeof setTimeout> | null;
   hintUsed: boolean;
+  /** Guard against double-reveal from timer + all-answered racing */
+  revealing: boolean;
 }
 
 const TOTAL_ROUNDS = 10;
@@ -76,6 +78,7 @@ export function createGame(channelId: string, hostId: string): GameSession {
     roundTimer: null,
     lobbyTimer: null,
     hintUsed: false,
+    revealing: false,
   };
   activeGames.set(channelId, session);
   return session;
@@ -352,6 +355,7 @@ async function runRound(game: GameSession, channel: TextChannel): Promise<void> 
   game.currentLocation = location;
   game.roundResults = [];
   game.hintUsed = false;
+  game.revealing = false;
   game.roundStartTime = Date.now();
 
   // Reset per-round player state
@@ -403,15 +407,21 @@ export async function refreshRoundEmbed(game: GameSession): Promise<void> {
 }
 
 export async function revealAndNext(game: GameSession, channel: TextChannel): Promise<void> {
+  // Guard: if a reveal is already in progress (timer raced with all-answered), skip
+  if (game.revealing) return;
+  game.revealing = true;
+
   if (game.roundTimer) { clearTimeout(game.roundTimer); game.roundTimer = null; }
-  if (!game.currentLocation) return;
+  if (!game.currentLocation) { game.revealing = false; return; }
 
   const reveal = buildRevealEmbed(game, game.currentLocation);
+  game.currentLocation = null; // mark consumed so late message events ignore it
   await channel.send({ embeds: [reveal] });
 
   // 5s pause between rounds
   await new Promise((r) => setTimeout(r, 5000));
   if (game.state !== "playing") return;
+  game.revealing = false; // reset for the next round before starting it
   await runRound(game, channel);
 }
 

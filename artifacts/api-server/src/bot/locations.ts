@@ -181,12 +181,32 @@ export function getDecoys(correctCity: string): string[] {
   return all.slice(0, 3);
 }
 
-/** Fuzzy-match a player's text guess against the correct location */
+/** Fuzzy-match a player's text guess against the correct location.
+ *
+ *  Accepts:
+ *  - Exact alias / city / Kurdish name match
+ *  - Guess that CONTAINS a valid alias or city name as a whole word
+ *    (handles "it's erbil!", "erbil city", "definitely zakho", etc.)
+ */
 export function isCorrectGuess(raw: string, location: KurdistanLocation): boolean {
-  const g = raw.trim().toLowerCase().replace(/[^a-z0-9\u0600-\u06ff\s]/g, "");
-  return (
-    location.aliases.includes(g) ||
-    g === location.city.toLowerCase() ||
-    g === location.cityKurdish
-  );
+  // Normalize: lowercase, strip everything except letters, digits, Kurdish/Arabic script, spaces
+  const g = raw.trim().toLowerCase().replace(/[^a-z0-9\u0600-\u06ff\s]/g, "").trim();
+
+  // Collect all accepted forms
+  const accepted = [
+    ...location.aliases,
+    location.city.toLowerCase(),
+    location.cityKurdish,
+  ];
+
+  for (const form of accepted) {
+    if (!form) continue;
+    // Exact match
+    if (g === form) return true;
+    // Whole-word containment: "it's erbil" → "its erbil" contains word "erbil"
+    const escaped = form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`(?:^|\\s)${escaped}(?:\\s|$)`).test(g)) return true;
+  }
+
+  return false;
 }
