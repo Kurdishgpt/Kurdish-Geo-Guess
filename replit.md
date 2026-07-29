@@ -1,45 +1,56 @@
-# [Project name]
+# Guess Kurdistan — Discord Bot
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+A Discord bot game where players guess which famous Kurdistan city/location is shown in a photo. Inspired by "Guess the Country" — but focused entirely on the Kurdistan Region of Iraq.
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
+- `pnpm --filter @workspace/api-server run dev` — run the API + Discord bot (port 5000)
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
 
 ## Stack
 
 - pnpm workspaces, Node.js 24, TypeScript 5.9
 - API: Express 5
-- DB: PostgreSQL + Drizzle ORM
-- Validation: Zod (`zod/v4`), `drizzle-zod`
-- API codegen: Orval (from OpenAPI spec)
-- Build: esbuild (CJS bundle)
+- Discord: discord.js v14
+- Bot pattern: In-memory game sessions per channel
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
+- `artifacts/api-server/src/bot/bot.ts` — Discord client, slash command + button handlers
+- `artifacts/api-server/src/bot/game.ts` — GameSession state machine, embed builders, round logic
+- `artifacts/api-server/src/bot/locations.ts` — Kurdistan locations database (city, image URL, aliases, fun facts)
+- `artifacts/api-server/src/index.ts` — HTTP server + bot startup
 
-## Architecture decisions
+## How to Invite the Bot
 
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
+1. Go to https://discord.com/developers/applications → your application
+2. Go to **OAuth2 → URL Generator**
+3. Scopes: `bot` + `applications.commands`
+4. Bot Permissions: `Send Messages`, `Embed Links`, `Attach Files`, `Read Message History`, `Use External Emojis`
+5. Copy the generated URL and open it to add the bot to your server
 
-## Product
+## Game Commands
 
-_Describe the high-level user-facing capabilities of this app once they exist._
+- `/guesskurdistan` — Start a new game in the current channel
+
+## Game Flow
+
+1. `/guesskurdistan` → lobby embed with Join/Leave/Start buttons
+2. Players click **Join the game** (60s window, or host clicks Start now)
+3. 10 rounds: each shows a Kurdistan location image + 4 city choices as buttons
+4. Faster correct answers = more points (max 1000, min 150)
+5. Final leaderboard shows winner 🏆
+
+## Adding More Locations
+
+Edit `artifacts/api-server/src/bot/locations.ts` — add entries to the `LOCATIONS` array. Each needs: `city`, `aliases[]`, `locationName`, `imageUrl`, `description`, `funFact`, `difficulty`.
+
+## Required Secrets
+
+- `DISCORD_BOT_TOKEN` — bot token from Discord Developer Portal
+- `DISCORD_CLIENT_ID` — application ID from Discord Developer Portal
 
 ## User preferences
 
-_Populate as you build — explicit user instructions worth remembering across sessions._
-
-## Gotchas
-
-_Populate as you build — sharp edges, "always run X before Y" rules._
-
-## Pointers
-
-- See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
+_Populate as you build._

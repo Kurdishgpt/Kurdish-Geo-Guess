@@ -1,0 +1,273 @@
+export interface KurdistanLocation {
+  id: string;
+  city: string; // primary answer key
+  cityKurdish: string;
+  aliases: string[]; // all accepted spellings (lowercase)
+  locationName: string;
+  locationNameKurdish: string;
+  description: string;
+  funFact: string;
+  imageUrl: string;
+  difficulty: "easy" | "medium" | "hard";
+}
+
+export const LOCATIONS: KurdistanLocation[] = [
+  {
+    id: "erbil-citadel",
+    city: "Erbil",
+    cityKurdish: "هەولێر",
+    aliases: ["erbil", "hawler", "hewler", "hewlêr", "arbil", "irbil", "arbela"],
+    locationName: "Erbil Citadel",
+    locationNameKurdish: "قەڵای هەولێر",
+    description: "The ancient Erbil Citadel — one of the oldest continuously inhabited places on Earth, UNESCO World Heritage Site.",
+    funFact: "The Erbil Citadel has been continuously inhabited for over 6,000 years!",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6f/Erbil_Citadel.jpg/1280px-Erbil_Citadel.jpg",
+    difficulty: "easy",
+  },
+  {
+    id: "amadiyah",
+    city: "Amadiyah",
+    cityKurdish: "ئامێدی",
+    aliases: ["amadiyah", "amadiya", "amedi", "amadiye", "amadiy"],
+    locationName: "Amadiyah Ancient Town",
+    locationNameKurdish: "شارۆچکەی ئامێدی",
+    description: "The ancient town of Amadiyah, perched dramatically atop a flat rocky plateau at 1,400 m elevation in Duhok governorate.",
+    funFact: "Amadiyah sits on a natural fortress plateau that has been inhabited since ancient Assyrian times.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/4/4e/Amadiyah.jpg/1280px-Amadiyah.jpg",
+    difficulty: "medium",
+  },
+  {
+    id: "gali-ali-beg",
+    city: "Rawanduz",
+    cityKurdish: "ڕەوەندز",
+    aliases: ["rawanduz", "ruwandiz", "rowanduz", "rawandiz", "ruwanduz"],
+    locationName: "Gali Ali Beg Waterfall",
+    locationNameKurdish: "گەڵی عەلی بەگ",
+    description: "Gali Ali Beg — a breathtaking waterfall in the Rawanduz gorge, one of Kurdistan's most iconic natural landmarks.",
+    funFact: "The Rawanduz gorge is so deep and narrow that sunlight only reaches the bottom for a few hours each day.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5e/Gali_Ali_Beg.jpg/1280px-Gali_Ali_Beg.jpg",
+    difficulty: "medium",
+  },
+  {
+    id: "dukan-lake",
+    city: "Sulaymaniyah",
+    cityKurdish: "سلێمانی",
+    aliases: ["sulaymaniyah", "sulaimani", "slemani", "sulaimaniyah", "sulaymania", "suleimaniya"],
+    locationName: "Dukan Lake",
+    locationNameKurdish: "دریاچەی دووکان",
+    description: "Dukan Lake — a stunning reservoir in Sulaymaniyah governorate formed by the Dukan Dam on the Little Zab River.",
+    funFact: "Dukan Dam was completed in 1959 and is one of the largest dams in Iraq.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/Dokan_Dam.jpg/1280px-Dokan_Dam.jpg",
+    difficulty: "medium",
+  },
+  {
+    id: "lalish-temple",
+    city: "Shekhan",
+    cityKurdish: "شێخان",
+    aliases: ["shekhan", "sheikhan", "lalish", "duhok"],
+    locationName: "Lalish Temple",
+    locationNameKurdish: "لالش",
+    description: "Lalish — the holiest shrine of the Yazidi people, nestled in a sacred valley in Shekhan, Duhok governorate.",
+    funFact: "Lalish has been the spiritual center of the Yazidi faith for hundreds of years. Every Yazidi must visit at least once in their lifetime.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8d/Lalish-temple.jpg/1280px-Lalish-temple.jpg",
+    difficulty: "hard",
+  },
+  {
+    id: "halabja-memorial",
+    city: "Halabja",
+    cityKurdish: "هەڵەبجە",
+    aliases: ["halabja", "halabcha", "helebce", "halabce"],
+    locationName: "Halabja Monument",
+    locationNameKurdish: "بیرمانەوەی هەڵەبجە",
+    description: "The Halabja Monument — a memorial to the victims of the 1988 chemical attack, the largest chemical weapons assault against a civilian population in history.",
+    funFact: "On March 16–17, 1988, the Iraqi regime used chemical weapons against Halabja, killing up to 5,000 Kurdish civilians.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b5/Halabja_chemical_attack_memorial.jpg/1280px-Halabja_chemical_attack_memorial.jpg",
+    difficulty: "medium",
+  },
+  {
+    id: "zakho-bridge",
+    city: "Zakho",
+    cityKurdish: "زاخۆ",
+    aliases: ["zakho", "zako", "zacho", "zakhu"],
+    locationName: "Pira Delal (Old Bridge)",
+    locationNameKurdish: "پرا دلاڵ",
+    description: "Pira Delal (\"Beautiful Bridge\") — an ancient Roman-era stone arch bridge in Zakho, one of the oldest bridges in Kurdistan.",
+    funFact: "Pira Delal is believed to be over 2,000 years old and is still used by locals today.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f3/Zakho_old_bridge.jpg/1280px-Zakho_old_bridge.jpg",
+    difficulty: "hard",
+  },
+  {
+    id: "shaqlawa",
+    city: "Shaqlawa",
+    cityKurdish: "شەقڵاوە",
+    aliases: ["shaqlawa", "shaqlaawa", "shaklawa", "saqlaw"],
+    locationName: "Shaqlawa Mountain Resort",
+    locationNameKurdish: "شەقڵاوە",
+    description: "Shaqlawa — a beautiful mountain resort town in the Safeen Mountain range, beloved by tourists from all over Kurdistan and Iraq.",
+    funFact: "Shaqlawa sits at about 1,000 m above sea level and is famous for its cool summers and pomegranates.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/2/2a/Shaqlawa.jpg/1280px-Shaqlawa.jpg",
+    difficulty: "easy",
+  },
+  {
+    id: "akre",
+    city: "Akre",
+    cityKurdish: "عەقرە",
+    aliases: ["akre", "aqrah", "aqra", "aqura", "akra"],
+    locationName: "Akre Old Town",
+    locationNameKurdish: "شارۆچکەی عەقرە",
+    description: "Akre — an ancient town in Duhok governorate, built into a rugged hillside, famous for its traditional Newroz celebrations.",
+    funFact: "Akre's Newroz celebrations are among the most spectacular in all of Kurdistan, with fire torches rolled down the mountainside.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d4/Aqrah_iraq.jpg/1280px-Aqrah_iraq.jpg",
+    difficulty: "hard",
+  },
+  {
+    id: "amna-suraka",
+    city: "Sulaymaniyah",
+    cityKurdish: "سلێمانی",
+    aliases: ["sulaymaniyah", "sulaimani", "slemani", "sulaimaniyah", "sulaymania"],
+    locationName: "Amna Suraka (Red Security Museum)",
+    locationNameKurdish: "ئەمنا سووڕاکە",
+    description: "Amna Suraka — the \"Red Security\" prison turned museum in Sulaymaniyah, commemorating victims of Baathist oppression during the Anfal campaign.",
+    funFact: "Amna Suraka was the headquarters of Iraqi secret police in Sulaymaniyah and is now a powerful memorial museum.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/5/52/Amna_Suraka.jpg/1280px-Amna_Suraka.jpg",
+    difficulty: "hard",
+  },
+  {
+    id: "hamilton-road",
+    city: "Rawanduz",
+    cityKurdish: "ڕەوەندز",
+    aliases: ["rawanduz", "ruwandiz", "rowanduz", "hamilton"],
+    locationName: "Hamilton Road",
+    locationNameKurdish: "ڕێگای هامیلتۆن",
+    description: "The Hamilton Road — a dramatic mountain highway carved through the Rawanduz gorge, built by New Zealand engineer Archibald Hamilton in the 1920s–1930s.",
+    funFact: "The Hamilton Road was built entirely by hand in the 1920s through some of the most rugged mountain terrain in the Middle East.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/2/28/Hamilton_Road_Kurdistan.jpg/1280px-Hamilton_Road_Kurdistan.jpg",
+    difficulty: "hard",
+  },
+  {
+    id: "bekhal-waterfall",
+    city: "Soran",
+    cityKurdish: "سۆران",
+    aliases: ["soran", "sorane", "bekhal"],
+    locationName: "Bekhal Waterfall",
+    locationNameKurdish: "شلاوی بێکھاڵ",
+    description: "Bekhal Waterfall — a stunning cascade near Soran, fed by the melting snows of Halgurd mountain, surrounded by lush greenery.",
+    funFact: "Bekhal is one of the few waterfalls in Kurdistan that flows year-round, even in dry summers.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b1/Bekhal_waterfall.jpg/1280px-Bekhal_waterfall.jpg",
+    difficulty: "medium",
+  },
+  {
+    id: "duhok-lake",
+    city: "Duhok",
+    cityKurdish: "دهۆک",
+    aliases: ["duhok", "dohuk", "dahuk", "dihok"],
+    locationName: "Duhok Lake",
+    locationNameKurdish: "دریاچەی دهۆک",
+    description: "Duhok Lake — a beautiful reservoir on the outskirts of Duhok city, a popular recreational area surrounded by rolling hills.",
+    funFact: "Duhok Lake was created by a dam on the Duhok Stream and is a key water source for the city of Duhok.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3e/Duhok_Lake.jpg/1280px-Duhok_Lake.jpg",
+    difficulty: "easy",
+  },
+  {
+    id: "sulaymaniyah-bazaar",
+    city: "Sulaymaniyah",
+    cityKurdish: "سلێمانی",
+    aliases: ["sulaymaniyah", "sulaimani", "slemani"],
+    locationName: "Sulaymaniyah Grand Bazaar",
+    locationNameKurdish: "بازاڕی سلێمانی",
+    description: "The Grand Bazaar of Sulaymaniyah — a vibrant traditional market in the heart of the city, the cultural and commercial hub of southern Kurdistan.",
+    funFact: "Sulaymaniyah is known as the cultural capital of Kurdistan, home to poets, artists, and intellectuals.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/5/52/Sulaymaniyah_bazaar.jpg/1280px-Sulaymaniyah_bazaar.jpg",
+    difficulty: "easy",
+  },
+  {
+    id: "zawita",
+    city: "Duhok",
+    cityKurdish: "دهۆک",
+    aliases: ["duhok", "dohuk", "zawita", "zauitah"],
+    locationName: "Zawita Valley",
+    locationNameKurdish: "دۆڵی زاویتە",
+    description: "Zawita — a lush green valley and resort area near Duhok, popular for its natural springs, picnic areas and mountain scenery.",
+    funFact: "Zawita is nicknamed the 'Switzerland of Kurdistan' for its green hills and cool mountain climate.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/4/4d/Zawita_Duhok.jpg/1280px-Zawita_Duhok.jpg",
+    difficulty: "medium",
+  },
+  {
+    id: "halgurd-mountain",
+    city: "Soran",
+    cityKurdish: "سۆران",
+    aliases: ["soran", "halgurd", "choman", "erbil"],
+    locationName: "Halgurd Mountain",
+    locationNameKurdish: "چیای هەڵگورد",
+    description: "Halgurd Mountain (3,607 m) — the highest peak in Iraq, located in the Bradost area near Soran, a popular destination for trekkers.",
+    funFact: "Halgurd is the highest mountain in Iraq at 3,607 meters above sea level and sits on the Iran-Iraq border.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5b/Halgurd_mountain.jpg/1280px-Halgurd_mountain.jpg",
+    difficulty: "hard",
+  },
+  {
+    id: "erbil-minaret",
+    city: "Erbil",
+    cityKurdish: "هەولێر",
+    aliases: ["erbil", "hawler", "hewler", "arbil"],
+    locationName: "Mudhafaria Minaret",
+    locationNameKurdish: "مینارەی مودافەریا",
+    description: "The Mudhafaria Minaret in Erbil — a 12th-century Seljuk-era minaret, one of the finest examples of Islamic architecture in Kurdistan.",
+    funFact: "The Mudhafaria Minaret was built in 1190 CE during the reign of Muzaffar al-Din Gökböri, the ruler of Erbil.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Mudhafaria_Minaret_Erbil.jpg/1280px-Mudhafaria_Minaret_Erbil.jpg",
+    difficulty: "hard",
+  },
+  {
+    id: "penjwen",
+    city: "Penjwen",
+    cityKurdish: "پەنجوێن",
+    aliases: ["penjwen", "panjwin", "panjween", "sulaymaniyah", "slemani"],
+    locationName: "Penjwen Mountains",
+    locationNameKurdish: "چیایەکانی پەنجوێن",
+    description: "Penjwen — a remote mountain town on the Iran border in Sulaymaniyah governorate, surrounded by dramatic snow-capped peaks and forested valleys.",
+    funFact: "Penjwen sits at around 1,450 m elevation and has one of the harshest winters in all of Kurdistan.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6b/Panjwin_mountains.jpg/1280px-Panjwin_mountains.jpg",
+    difficulty: "hard",
+  },
+  {
+    id: "darbandikhan",
+    city: "Darbandikhan",
+    cityKurdish: "دەربەندیخان",
+    aliases: ["darbandikhan", "darband", "derbendixan", "sulaymaniyah"],
+    locationName: "Darbandikhan Lake",
+    locationNameKurdish: "دریاچەی دەربەندیخان",
+    description: "Darbandikhan Lake — a large reservoir on the Diyala River in Sulaymaniyah governorate, popular for boating and fishing.",
+    funFact: "Darbandikhan Dam was built in 1962 and the lake stretches all the way to the Iranian border.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9b/Darbandikhan_Lake.jpg/1280px-Darbandikhan_Lake.jpg",
+    difficulty: "medium",
+  },
+  {
+    id: "koya",
+    city: "Koya",
+    cityKurdish: "کۆیە",
+    aliases: ["koya", "koye", "koi sanjaq", "koisanjaq", "erbil"],
+    locationName: "Koya Old Town",
+    locationNameKurdish: "کۆیەی کۆن",
+    description: "Koya — a charming town in Erbil governorate known for its traditional bazaar, Ottoman-era architecture and nearby mountain scenery.",
+    funFact: "Koya is home to the University of Koya, one of the leading universities in the Kurdistan Region.",
+    imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7d/Koya_city.jpg/1280px-Koya_city.jpg",
+    difficulty: "hard",
+  },
+];
+
+/** Return 3 random wrong-city names that are different from the correct city */
+export function getWrongCities(correctCity: string): string[] {
+  const allCities = [...new Set(LOCATIONS.map((l) => l.city))];
+  const wrong = allCities.filter((c) => c !== correctCity);
+  // Shuffle and take 3
+  for (let i = wrong.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [wrong[i], wrong[j]] = [wrong[j]!, wrong[i]!];
+  }
+  return wrong.slice(0, 3);
+}
+
+/** Check if a user's guess matches the correct city (fuzzy) */
+export function isCorrectGuess(guess: string, location: KurdistanLocation): boolean {
+  const normalized = guess.trim().toLowerCase();
+  return location.aliases.some((alias) => normalized === alias) || normalized === location.city.toLowerCase();
+}
