@@ -42,12 +42,30 @@ export async function startBot(): Promise<void> {
     return;
   }
 
-  // Register slash commands globally
   const rest = new REST({ version: "10" }).setToken(token);
+  const guildId = process.env["DISCORD_GUILD_ID"];
+
   try {
-    logger.info("Registering Discord slash commands...");
-    await rest.put(Routes.applicationCommands(clientId), { body: COMMANDS });
-    logger.info("Slash commands registered successfully");
+    // Step 1: Wipe all global slash commands (clears any stale commands)
+    logger.info("Clearing global slash commands...");
+    await rest.put(Routes.applicationCommands(clientId), { body: [] });
+    logger.info("Global slash commands cleared");
+
+    if (guildId) {
+      // Step 2a: Wipe any old guild commands for this guild
+      logger.info({ guildId }, "Clearing guild slash commands...");
+      await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: [] });
+
+      // Step 2b: Register fresh guild commands (instant — no propagation delay)
+      logger.info({ guildId }, "Registering guild slash commands...");
+      await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: COMMANDS });
+      logger.info({ guildId }, "Guild slash commands registered instantly ✅");
+    } else {
+      // Fallback: register globally (up to 1 hr propagation)
+      logger.info("Registering global slash commands (may take up to 1 hour)...");
+      await rest.put(Routes.applicationCommands(clientId), { body: COMMANDS });
+      logger.info("Global slash commands registered");
+    }
   } catch (err) {
     logger.error({ err }, "Failed to register slash commands");
   }
